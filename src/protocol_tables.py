@@ -26,12 +26,14 @@ mean and standard error over the 50 runs of the test accuracy at the end of the 
 Pretrained start: steps to 66 % on the test images, median (runs reaching it) of every cell of
 results/pretrained_finetune.json (src/pretrained_finetune.py).
 
-Denoiser taken out after step K (through_denoiser.py --off-at): stage A, the hand-over tuned on the exploration runs
-(seeds 3001-3016; the chosen setting has the smallest sum of the median steps to 66 % on the test images at K = 100
-and K = 400, a median that is not reached counted as 3,000); stage B, the chosen setting once on the reporting runs (seeds 4001-4050):
-median accuracy over the runs at steps 300 / 1,000 / 2,000, steps to 66 % with the interval of the median, how many
-runs reach 66 % later than the same run of the full method, and the share of the gain lost,
-(row - full method) / (baseline - full method).
+Denoiser taken out after step K (through_denoiser.py --off-at): the choice, every continuation tried on the
+exploration runs (seeds 3001-3016, files *_off<K>_..._tune) as a table of median steps to 66 % on the test images,
+one column per K. The free continuation (no return to the sphere, averaging 0.99) was first tuned at K = 100 and 400
+only (warm-up 0 / 100 / 300): warm-up 100 gave the smallest sum of the two medians and is kept for the free
+continuations at every K. For every K the candidate with the fewest steps is chosen, among all continuations on the
+sphere and the free ones with warm-up 100 (ties broken by the held-out training images). The result, one file per K in results/off_at/ (seeds 4001-4050): median accuracy at steps 300 / 1,000 / 2,000,
+steps to 66 % with the interval of the median, runs that reach 66 % later than the same run of the full method, and
+the share of the gain kept, (baseline - row) / (baseline - full method).
 
 Four more tasks (--other; seeds 9001-9032, 3,000 steps): thresholds are the baseline's mean test accuracy after 300,
 1,000 and 3,000 steps rounded down (the middle one is the main threshold); at every threshold the better of the
@@ -120,6 +122,8 @@ CONTROLS = {"tuned baseline, lr 0.05, averaging 0.98": ("latent_adam_authors_lr0
             "300M, labels rolled by 3": ("through_denoiser_node_26295_level0.4_adam0.075_permuted_final", None),
             "300M, Jacobian frozen at the start": ("through_denoiser_node_26295_level0.4_adam0.075_frozen_final", None),
             "300M, no gradient path": ("through_denoiser_node_26295_level0.4_adam0.075_straight_final", None),
+            "300M, first guess, then tuned baseline": (
+                "off_at/through_denoiser_node_26295_level0.4_adam0.075_mean0.98_off0_lr0.05_warm100_shell_final", None),
             "300M, head start only, Adam 0.05": ("through_denoiser_node_26295_level0.4_adam0.05_start_final", None),
             "300M, head start only, Adam 0.075": ("through_denoiser_node_26295_level0.4_adam0.075_start_final", None),
             "30M, full method": ("through_denoiser_base_16x64_level0.4_adam0.075_final", None),
@@ -178,49 +182,78 @@ for T in BUDGETS:
         cells.append(f"{end.mean().item():5.1f} +- {(end.std() / len(end) ** 0.5).item():.1f}")
     print(f"  T = {T:4d}: baseline (lr 0.05) {cells[0]}   ours (300M, Adam 0.075) {cells[1]}")
 
-print("\nDenoiser taken out after step K, stage A: hand-over tuned on seeds 3001-3016 (300M, Adam 0.075 before it); "
-      "steps to 66 % on test images, median (runs reaching it)")
-TUNE = [(0, lr) for lr in (0.0125, 0.02, 0.03, 0.05)] + [(100, lr) for lr in (0.0125, 0.02, 0.03, 0.05, 0.075, 0.11)] + [
-    (300, lr) for lr in (0.05, 0.075, 0.11)]
-for warmup, lr in TUNE:
-    cells, total = [], 0
-    for K in (100, 400):
-        steps = first_crossing(*test_curve(f"through_denoiser_node_26295_level0.4_adam0.075_off{K}_lr{lr:g}"
-                                           + (f"_warm{warmup}" if warmup else "") + "_tune"), 66)
-        total += min(median(steps), STEPS)
-        cells.append("%s (%d)" % cell(steps))
-    print(f"  warm-up {warmup:3d}, step after it {lr:<6g}  K = 100: {cells[0]:>11s}  K = 400: {cells[1]:>11s}  sum {total:5.0f}")
 
-print("\nDenoiser taken out after step K, stage B: warm-up 100, Adam 0.075 after the hand-over, seeds 4001-4050; median "
-      "test accuracy at 300 / 1,000 / 2,000; steps to 66 %: median [95 % interval] (runs reaching it); runs later than "
-      "the full method; share of the gain lost")
+
+def off_setting(name):
+    """K and the continuation after the hand-over, read from a file name ..._off<K>_lr<s>[_warm<W>][_shell]..."""
+    K, rest = name.split("_off")[1].split("_", 1)
+    return int(K), {"shell": "_shell" in name, "average": float(name.split("_mean")[1].split("_")[0]) if "_mean" in name
+                    else 0.99, "warmup": int(name.split("_warm")[1].split("_")[0]) if "_warm" in name else 0,
+                    "lr": float(rest.split("_")[0][2:])}
+
+
+def describe(setting):
+    return (f"{'on the sphere' if setting['shell'] else 'free'}, averaging {setting['average']:g}, "
+            f"warm-up {setting['warmup']:3d}, step {setting['lr']:g}")
+
+
+print("\nDenoiser taken out after step K, the choice on seeds 3001-3016 (300M, Adam 0.075 before the hand-over): steps to "
+      "66 % on test images, median; '*' = chosen for this K")
+tried = {}  # (shell, average, warm-up, step) -> {K: (test median, held-out median, runs reaching it)}
+for path in (ROOT / "results").glob("through_denoiser_node_26295_level0.4_adam0.075*_off*_tune_curves.pt"):
+    saved = torch.load(path)
+    K, setting = off_setting(path.name)
+    steps = {part: first_crossing(saved["curves"][part].float(), saved["checks"], 66) for part in ("test", "val")}
+    tried.setdefault(tuple(setting.values()), {})[K] = (median(steps["test"]), median(steps["val"]),
+                                                       sum(s < math.inf for s in steps["test"]))
+ks = sorted({K for row in tried.values() for K in row})
+# Candidates: every continuation on the sphere, and the free continuations with the warm-up 100 fixed by the first
+# tuning (free, K = 100 and 400 only: the smallest sum of the two medians).
+chosen = {K: min((key for key in tried if K in tried[key] and (key[0] or key[2] == 100)), key=lambda key: tried[key][K][:2])
+          for K in ks}
+print(f"  {len(tried)} continuations, {sum(len(row) for row in tried.values())} settings tried")
+print(f"  {'continuation':56s}" + "".join(f"{f'K = {K}':>9s}" for K in ks))
+for key in sorted(tried):
+    cells = [("" if K not in tried[key] else f"{tried[key][K][0]:.0f}" if tried[key][K][0] < math.inf else "inf")
+             + ("*" if chosen[K] == key else " ") for K in ks]
+    print(f"  {describe(dict(zip(('shell', 'average', 'warmup', 'lr'), key))):56s}" + "".join(f"{c:>9s}" for c in cells))
+
+print("\nDenoiser taken out after step K, the result on seeds 4001-4050 (one file per K in results/off_at/): median test "
+      "accuracy at 300 / 1,000 / 2,000; steps to 66 %: median [95 % interval] (runs reaching it); runs later than the "
+      "full method; share of the gain kept")
 full_steps = crossings["300M, full method"]
-OFF = {f"taken out after step {K}": (f"through_denoiser_node_26295_level0.4_adam0.075_off{K}_lr0.075_warm100_final", None)
-       for K in (50, 100, 200, 400, 800)}
-OFF["not taken out (full method)"] = CONTROLS["300M, full method"]
-OFF["tuned baseline"] = CONTROLS["tuned baseline, lr 0.05, averaging 0.98"]
-for label, (name, row) in OFF.items():
-    curve, checks = test_curve(name, row)
+OFF = {}
+for path in sorted((ROOT / "results" / "off_at").glob("*_final_curves.pt"), key=lambda path: off_setting(path.name)[0]):
+    K, setting = off_setting(path.name)
+    assert K not in OFF, f"two files for K = {K}"
+    if tuple(setting.values()) != chosen.get(K):
+        print(f"  note: the file for K = {K} is not the continuation chosen above")
+    OFF[K] = (f"off_at/{path.name[:-len('_curves.pt')]}", f"taken out after step {K}: {describe(setting)}")
+rows = [(name, label) for name, label in OFF.values()] + [
+    (CONTROLS["300M, full method"][0], "not taken out (full method)"),
+    (CONTROLS["tuned baseline, lr 0.05, averaging 0.98"][0] + ":0, average 0.98", "tuned baseline")]
+for source, label in rows:
+    name, _, row = source.partition(":")
+    curve, checks = test_curve(name, row or None)
     steps = first_crossing(curve, checks, 66)
     value, reached = cell(steps)
     low, high = median_interval(steps)
     at = " / ".join(f"{curve[checks.index(mark)].median().item():.1f}" for mark in (300, 1000, 2000))
     later = sum(s > f for s, f in zip(steps, full_steps))
-    lost = (median(steps) - full) / (bar - full)
-    print(f"  {label:30s} {at}   {value:>5s} [{low:.0f}; {high:.0f}] ({reached:2d})   later: {later:2d} of {len(steps)}   "
-          f"lost: {100 * lost:3.0f} %")
-
+    kept = (bar - median(steps)) / (bar - full)
+    print(f"  {label:78s} {at}   {value:>5s} [{low:.0f}; {high:.0f}] ({reached:2d})   later: {later:2d} of "
+          f"{len(steps)}   kept: {100 * kept:3.0f} %")
 print("\nFour more tasks, seeds 9001-9032: steps to the threshold on test images, median (runs reaching it), ratio "
       "[95 % interval], runs earlier than the baseline; test accuracy after 300 / 1,000 / 3,000 steps")
 for data, lr in (("eurosat", 0.03), ("kmnist", 0.03), ("fashion_mnist", 0.03), ("mnist", 0.02)):
-    averaged, plain = (test_curve(f"latent_adam_authors_{data}_lr{lr}_final", row) for row in ("0, average 0.98", "0"))
+    averaged, plain = (test_curve(f"other_tasks_final/latent_adam_authors_{data}_lr{lr}_final", row) for row in ("0, average 0.98", "0"))
     curve, checks = averaged
     thresholds = [math.floor(curve[checks.index(mark)].mean().item()) for mark in (300, 1000, 3000)]
     print(f"  {data}: baseline lr {lr}, averaging 0.98: accuracy " + " / ".join(
         f"{curve[checks.index(mark)].mean().item():.1f}" for mark in (300, 1000, 3000))
           + f"; thresholds {' / '.join(map(str, thresholds))} %, main {thresholds[1]} %")
     for label, name in OURS.items():
-        ours_curve, ours_checks = test_curve(f"through_denoiser_{name}_{data}_final")
+        ours_curve, ours_checks = test_curve(f"other_tasks_final/through_denoiser_{name}_{data}_final")
         cells = []
         for threshold in thresholds:
             ours = first_crossing(ours_curve, ours_checks, threshold)

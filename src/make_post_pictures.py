@@ -7,7 +7,7 @@ What is saved in results/post_pictures.pt:
          latent vectors, lr 0.05, running mean 0.98): the runs of the figure "The race to 66%", computed again.
          At the steps STEPS:
          predictions and the probability of the true class on 30 test images (the first three of every class), the
-         accuracy on all test images, the first-convolution filters of the first eight runs. The network shown is the
+         accuracy on all test images, the first-convolution filters and biases of the first eight runs. The network shown is the
          one whose accuracy is measured: the running mean of the estimates (ours) or of the latent vectors (baseline).
          Step 0: for the baseline the initialization w0, for ours the denoiser's first estimate (no gradient yet).
   guess  what the denoiser makes of a random network: its estimate from the start at several noise levels, 30M and 300M.
@@ -31,13 +31,14 @@ import torchvision
 from benchmark import (DUPLICATES, adam_run, anchors, cifar10_task, diffusion_gradient, initial_weights, latent_point,
                        load_benchmark, network_weights, unflatten)
 from diffusion import Denoiser, adam_direction, clean_estimate, no_moments, running_mean, schedule
-from tasks import DATA, forward_many
+from tasks import DATA, MEAN, STD, forward_many
 
 ROOT = Path(__file__).resolve().parents[1]
 SIZES = {30: dict(width=512, depth=10, heads=8), 300: dict(width=1024, depth=24, heads=16)}
 STEPS = list(range(0, 101, 10)) + list(range(150, 3001, 50))  # 69 steps
 LEVELS = [0.0, 0.05, 0.1, 0.2, 0.3, 0.4, 0.5, 0.7]
 FIRST = "fc.0.weight"  # the first convolution: [16, 3, 3, 3]
+FIRST_BIAS = "fc.0.bias"  # its biases [16]: with them the page computes the first-layer responses to an image itself
 
 parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
 parser.add_argument("--zoo", required=True, help="zoo folder with shard_00000.pt")
@@ -90,7 +91,8 @@ def through_run(run, seeds, on_check, level=0.4, lr=0.075, steps=3000):
 def recorder(nets):
     """The record of one method and the function that fills it."""
     memory = {"pred": torch.zeros(len(STEPS), nets, 30, dtype=torch.int8), "p_true": torch.zeros(len(STEPS), nets, 30, dtype=torch.float16),
-              "accuracy": torch.zeros(len(STEPS), nets), "filters": torch.zeros(len(STEPS), 8, 16, 3, 3, 3, dtype=torch.float16)}
+              "accuracy": torch.zeros(len(STEPS), nets), "filters": torch.zeros(len(STEPS), 8, 16, 3, 3, 3, dtype=torch.float16),
+              "bias": torch.zeros(len(STEPS), 8, 16, dtype=torch.float16)}
 
     @torch.no_grad()
     def record(step, weights):
@@ -100,6 +102,7 @@ def recorder(nets):
         memory["p_true"][slot] = logits.softmax(-1).gather(-1, y_test[chosen].expand(nets, -1)[..., None])[..., 0].cpu()
         memory["accuracy"][slot] = cifar10_task(bench, list(range(nets)))["accuracy"]["test"](weights).cpu()
         memory["filters"][slot] = weights[FIRST][:8].cpu()
+        memory["bias"][slot] = weights[FIRST_BIAS][:8].cpu()
     return memory, record
 
 
@@ -124,7 +127,7 @@ def judge(weights):  # adam_run calls its judges at step 0 and then every 10 ste
 a, base = anchors(bench, initial_weights(seeds, "cuda"))
 adam_run(bench, cifar10_task(bench, seeds), "sphere", 3000, {"z": a, "base": base}, stop=False, average=0.98, lr=0.05,
          judges={"dump": judge})
-w0 = initial_weights(seeds, "cuda")[FIRST][:8].cpu()
+w0, w0_bias = (initial_weights(seeds, "cuda")[name][:8].cpu() for name in (FIRST, FIRST_BIAS))
 
 for name, memory, saved in [("ours", ours, "through_denoiser_node_26295_level0.4_adam0.075_final_curves.pt"),
                             ("baseline", bar, "latent_adam_authors_lr0.05_final98_curves.pt")]:
@@ -151,13 +154,14 @@ for run in ("base_16x64", "node_26295"):
     denoiser, shift, table = load_denoiser(run)
     a, base = anchors(bench, start)
     y = (-shift["mean"] / shift["scale"]).expand(len(seeds), *a.shape[1:]).clone()
-    row = {"filters": [], "accuracy": [], "change": [], "change_first": [], "cosine_with_mean": []}
+    row = {"filters": [], "bias": [], "accuracy": [], "change": [], "change_first": [], "cosine_with_mean": []}
     with torch.no_grad():
         for level in LEVELS:
             estimate = estimate_at(denoiser, table, y, a, level)
             weights = network_weights(bench, latent_point(shift, a, estimate), base)
             move, mean = (shift["mean"] + shift["scale"] * estimate).flatten(1), shift["mean"].expand_as(estimate).flatten(1)
             row["filters"].append(weights[FIRST].cpu())
+            row["bias"].append(weights[FIRST_BIAS].cpu())
             row["accuracy"].append(accuracy(weights).cpu())
             row["change"].append(((flat(weights) - flat(start)).norm(dim=1) / flat(start).norm(dim=1)).cpu())
             row["change_first"].append(((weights[FIRST] - start[FIRST]).flatten(1).norm(dim=1) / start[FIRST].flatten(1).norm(dim=1)).cpu())
@@ -168,14 +172,14 @@ for run in ("base_16x64", "node_26295"):
 
     def keep(step, weights):
         if step == 3000:
-            final.update(filters=weights[FIRST].cpu(), accuracy=accuracy(weights).cpu())
+            final.update(filters=weights[FIRST].cpu(), bias=weights[FIRST_BIAS].cpu(), accuracy=accuracy(weights).cpu())
     through_run(run, seeds, keep)
-    row["final_filters"], row["final_accuracy"] = final["filters"], final["accuracy"]
+    row["final_filters"], row["final_bias"], row["final_accuracy"] = final["filters"], final["bias"], final["accuracy"]
     guess[run] = row
     print(f"{run}: accuracy of the estimate from the start, by level {LEVELS}: " + " / ".join(f"{v:.1f}" for v in row["accuracy"].mean(0).tolist())
           + f"; after 3,000 steps {row['final_accuracy'].mean().item():.1f}; change of the first convolution at 0.4: "
           f"{row['change_first'][:, LEVELS.index(0.4)].mean().item():.2f}", flush=True)
-guess["start_filters"] = start[FIRST].cpu()
+guess["start_filters"], guess["start_bias"] = start[FIRST].cpu(), start[FIRST_BIAS].cpu()
 
 # ---------------------------------------------------------------- the zoo and the images of the tasks
 
@@ -218,7 +222,8 @@ tasks = {
 
 torch.save({
     "steps": STEPS, "levels": LEVELS,
-    "race": {"seeds": list(range(4001, 4051)), "ours": ours, "bar": bar, "start_filters": w0,
+    "race": {"seeds": list(range(4001, 4051)), "ours": ours, "bar": bar, "start_filters": w0, "start_bias": w0_bias,
+             "normalization": {"mean": list(MEAN), "std": list(STD)},  # the network sees (image / 255 - mean) / std
              "images": torch.as_tensor(cifar10.data)[chosen.cpu()], "labels": y_test[chosen].cpu(), "image_index": chosen.cpu()},
     "guess": guess, "zoo": zoo, "tasks": tasks,
 }, ROOT / "results" / "post_pictures.pt")

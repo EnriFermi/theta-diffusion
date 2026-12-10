@@ -236,29 +236,58 @@ python src/through_denoiser.py --run base_16x64 --level 0.4 --lr 0.05 --variant 
 python src/protocol_tables.py                    # the table with intervals and shares
 ```
 
-The head start is run twice for the 300M denoiser: with Adam 0.05, the step of the tuned baseline (the row of the
-post), and with 0.075, the step of our method (the loop above).
+The 300M head start is run twice without the return to the sphere: with Adam 0.05, the step of the tuned baseline,
+and with 0.075, the step of our method (the loop above); both are reference rows. The row of the post, "denoiser on
+step 0 only", is the first guess followed by the tuned baseline itself: `--off-at 0` of the experiment below.
 
-The denoiser taken out after step K (`--off-at`, reporting runs as above; about 10 minutes each). Stage A tunes the
-hand-over on the exploration runs at K = 100 and 400 over 13 settings (warm-up 0, 100, 300 steps; step 0.0125-0.11);
-the setting with the smallest sum of the median steps to 66 % at the two K is chosen, here warm-up 100 and step 0.075
-(both inside the grid). Stage B runs the chosen setting once on the reporting runs. A hand-over without warm-up is not
-reported: Adam with empty memory knocks the trained network down on its first steps, which overstates the denoiser's
-benefit.
+The denoiser taken out after step K (`--off-at`; about 10 minutes per command on the reporting runs, less on the 16
+exploration runs). After the hand-over the run is latent Adam with empty memory, in one of two kinds: free (no return
+to the sphere, read out at the running mean 0.99 of the method) or on the sphere (`--off-shell --average 0.98`: the
+tuned baseline itself, put back on the sphere up to step 1,500 and read out at its running mean 0.98). Check of the
+second kind: at `--level 0` the first guess is the starting point itself, and `--level 0 --off-at 0 --off-lr 0.05
+--off-shell --average 0.98` on the exploration runs gave 1,925 / 2,060 steps to 66 % (held-out / test images) against
+1,915 / 2,140 for the baseline (that result file is not shipped). The choice, on the exploration runs: the free kind
+was first tuned at K = 100 and 400 (warm-up 0 / 100 / 300; warm-up 100 gave the smallest sum of the two medians and is
+kept for the free kind at every K); then for every K the continuation with the fewest steps to 66 % on the test images,
+among the kind on the sphere and the free kind with warm-up 100, every best step inside its grid. 97 settings in all;
+`protocol_tables.py` prints the table and the choice. Then one run per K on the reporting runs. A free hand-over
+without warm-up is not used: Adam with empty memory knocks the trained network down on its first steps.
 
 ```bash
-for K in 100 400; do                                                           # A: tuning the hand-over
+TUNE="--run node_26295 --level 0.4 --lr 0.075 --seeds 3001 3016 --steps 3000 --tag tune"
+for K in 100 400; do                                                           # free, warm-up 0 / 100 / 300
   for cell in "0 0.0125" "0 0.02" "0 0.03" "0 0.05" "100 0.0125" "100 0.02" "100 0.03" "100 0.05" "100 0.075" \
               "100 0.11" "300 0.05" "300 0.075" "300 0.11"; do
     set -- $cell
-    python src/through_denoiser.py --run node_26295 --level 0.4 --lr 0.075 --off-at $K --off-lr $2 --off-warmup $1 \
-        --seeds 3001 3016 --steps 3000 --tag tune
+    python src/through_denoiser.py $TUNE --off-at $K --off-lr $2 --off-warmup $1
   done
 done
-for K in 50 100 200 400 800; do                                                # B: the reporting runs
-  python src/through_denoiser.py --run node_26295 --level 0.4 --lr 0.075 --off-at $K --off-lr 0.075 --off-warmup 100 \
-      --seeds 4001 4050 --steps 3000 --tag final
+for cell in "0 0.05" "0 0.075" "0 0.11" "50 0.05" "50 0.075" "50 0.11" "200 0.05" "200 0.075" "200 0.11" \
+            "200 0.16" "200 0.24" "800 0.008" "800 0.0125" "800 0.02" "800 0.03" "800 0.05" "800 0.075" "800 0.11"; do
+  set -- $cell                                                                 # free, warm-up 100, other K
+  python src/through_denoiser.py $TUNE --off-at $1 --off-lr $2 --off-warmup 100
 done
+for K in 0 50 100 200 400 800; do for W in 0 100; do for s in 0.03 0.05 0.075; do   # on the sphere
+  python src/through_denoiser.py $TUNE --off-at $K --off-lr $s --off-warmup $W --off-shell --average 0.98
+done; done; done
+for K in 200 400 800; do for W in 0 100; do for s in 0.0125 0.02; do              # on the sphere, smaller steps
+  python src/through_denoiser.py $TUNE --off-at $K --off-lr $s --off-warmup $W --off-shell --average 0.98
+done; done; done
+for s in 0.003 0.005 0.008; do
+  python src/through_denoiser.py $TUNE --off-at 800 --off-lr $s --off-shell --average 0.98
+done
+python src/through_denoiser.py $TUNE --off-at 100 --off-lr 0.05 --off-warmup 100 --off-shell   # on the sphere, read out at 0.99
+python src/through_denoiser.py $TUNE --off-at 800 --off-lr 0.03 --off-warmup 100 --off-shell
+python src/protocol_tables.py                                                  # the table and the choice
+
+REPORT="--run node_26295 --level 0.4 --lr 0.075 --seeds 4001 4050 --steps 3000 --tag final"   # one run per K
+python src/through_denoiser.py $REPORT --off-at 0 --off-lr 0.05 --off-warmup 100 --off-shell --average 0.98
+python src/through_denoiser.py $REPORT --off-at 50 --off-lr 0.075 --off-warmup 100
+python src/through_denoiser.py $REPORT --off-at 100 --off-lr 0.075 --off-warmup 100
+python src/through_denoiser.py $REPORT --off-at 200 --off-lr 0.11 --off-warmup 100
+python src/through_denoiser.py $REPORT --off-at 400 --off-lr 0.075 --off-warmup 100
+python src/through_denoiser.py $REPORT --off-at 800 --off-lr 0.008 --off-shell --average 0.98
+mkdir -p results/off_at && mv results/through_denoiser_*_off*_final_curves.pt results/off_at/   # read from there
 ```
 
 "A fixed budget of steps, with and without a decaying step" (seeds 3001-3016; each run is T steps long, the step
@@ -449,6 +478,8 @@ for name in mnist fashion_mnist kmnist eurosat; do                            # 
     python src/through_denoiser.py --run $run --other $name --level 0.4 --rule chunks --lr 0.018 --seeds 9001 9032 --tag final
   done
 done
+mkdir -p results/other_tasks_final                     # the tables read these runs from there
+for name in fashion_mnist kmnist eurosat mnist; do mv results/*_${name}_*final_curves.pt results/other_tasks_final/; done
 python src/protocol_tables.py
 ```
 

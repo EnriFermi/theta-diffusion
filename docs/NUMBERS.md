@@ -175,74 +175,104 @@ of the gain" of the figure. Printed by `python src/protocol_tables.py`. All file
 | 300M, CIFAR-10 labels rolled by 3 | 940 [910; 980] (50) | 0.97 | `python src/through_denoiser.py --run node_26295 --level 0.4 --lr 0.075 --permute --seeds 4001 4050 --steps 3000 --tag final` | `..._adam0.075_permuted_final_curves.pt` |
 | 300M, Jacobian frozen at the starting point | 1,610 [1,560; 1,660] (50) | 0.44 | the same with `--variant frozen` instead of `--permute` | `..._adam0.075_frozen_final_curves.pt` |
 | 300M, no gradient path (the estimate is used, the step takes the raw gradient) | 1,735 [1,620; 1,840] (50) | 0.35 | `--variant straight` | `..._adam0.075_straight_final_curves.pt` |
-| 300M, head start only (first estimate, then Adam 0.05 without the denoiser; 0.05 is the step of the tuned baseline) | 2,375 [2,290; 2,490] (47) | -0.16 | `python src/through_denoiser.py --run node_26295 --level 0.4 --lr 0.05 --variant start --seeds 4001 4050 --steps 3000 --tag final` | `..._adam0.05_start_final_curves.pt` |
-| 300M, head start only, Adam 0.075 (the step of our method) | not reached: 24 of 50; lower end of the interval 2,710 | - | the same with `--lr 0.075` | `..._adam0.075_start_final_curves.pt` |
+| 300M, denoiser on step 0 only (its first guess, then the tuned baseline itself: Adam 0.05 on the sphere, averaging 0.98) | 2,030 [1,960; 2,100] (50) | 0.11 | `python src/through_denoiser.py --run node_26295 --level 0.4 --lr 0.075 --off-at 0 --off-lr 0.05 --off-warmup 100 --off-shell --average 0.98 --seeds 4001 4050 --steps 3000 --tag final` (row K = 0 of the next table) | `off_at/through_denoiser_node_26295_level0.4_adam0.075_mean0.98_off0_lr0.05_warm100_shell_final_curves.pt` |
+| reference: 300M, head start only, then Adam 0.05 without the return to the sphere | 2,375 [2,290; 2,490] (47) | -0.16 | `python src/through_denoiser.py --run node_26295 --level 0.4 --lr 0.05 --variant start --seeds 4001 4050 --steps 3000 --tag final` | `..._adam0.05_start_final_curves.pt` |
+| reference: the same with Adam 0.075 (the step of our method) | not reached: 24 of 50; lower end of the interval 2,710 | - | the same with `--lr 0.075` | `..._adam0.075_start_final_curves.pt` |
 | 30M, full method | 1,190 [1,170; 1,230] (50) | 0.78 | main-result command with `--run base_16x64` | `through_denoiser_base_16x64_level0.4_adam0.075_final_curves.pt` |
 | 30M, Jacobian frozen | 1,690 [1,600; 1,730] (50) | 0.38 | `python src/through_denoiser.py --run base_16x64 --level 0.4 --lr 0.075 --variant frozen --seeds 4001 4050 --steps 3000 --tag final` | `through_denoiser_base_16x64_level0.4_adam0.075_frozen_final_curves.pt` |
 | 30M, no gradient path | 1,805 [1,730; 1,850] (50) | 0.29 | the same with `--variant straight` | `..._adam0.075_straight_final_curves.pt` |
 | 30M, head start only, Adam 0.05 (the baseline's step) | 2,305 [2,210; 2,410] (50) | -0.10 | `python src/through_denoiser.py --run base_16x64 --level 0.4 --lr 0.05 --variant start --seeds 4001 4050 --steps 3000 --tag final` | `through_denoiser_base_16x64_level0.4_adam0.05_start_final_curves.pt` |
 
 The "head start only" rows average their points with 0.99 (the default of `through_denoiser.py`), the baseline with
-0.98. These commands were run with this repository's `src/through_denoiser.py`; the result files are the originals.
+0.98, and run latent Adam without the return to the sphere that the tuned baseline makes for its first 1,500 steps
+(without it, latent Adam needs 2,470 steps instead of 2,140 on the exploration runs); that is why they are slower than
+the baseline, and why the row of the post is the one with the tuned baseline itself as the continuation. These
+commands were run with this repository's `src/through_denoiser.py`; the result files are the originals.
 
-### The denoiser taken out after step K
+### Figure "Take the denoiser out": the denoiser taken out after step K
 
 Does the denoiser keep working after the first steps, or does it only give a good start? `through_denoiser.py
 --off-at K`: the first K steps are the full method (300M, Adam 0.075); at step K the variable becomes the latent point
-of the network estimated at that step, and from there plain Adam on the latent vectors goes on, without the denoiser,
-with empty memory, step `--off-lr`, the step growing linearly from zero over `--off-warmup` steps; accuracy is read at
-the running mean 0.99 of the points, as in the full method. A hand-over without the warm-up is not reported: Adam with
-empty memory at an already trained point knocks the network down on its first steps (on the exploration runs from
-42.9 to 31.8 % after K = 100), which would overstate what the denoiser gives.
+of the network estimated at that step, and from there latent Adam with empty memory goes on, without the denoiser. Two
+kinds of continuation: free (no return to the sphere, step growing linearly from zero over the warm-up, read out at the
+running mean 0.99 of the method) and on the sphere (`--off-shell --average 0.98`: the tuned baseline itself, put back
+on the sphere up to step 1,500 and read out at its running mean 0.98). K = 0 is the denoiser on step 0 only: its first
+guess, then the continuation. Check of the kind on the sphere: at noise level 0 the first guess is the starting point
+itself, and that run (`--level 0 --off-at 0 --off-lr 0.05 --off-shell --average 0.98`, exploration runs) gave 1,925 /
+2,060 steps to 66 % on held-out / test images against 1,915 / 2,140 for the baseline (numbers from the run log; that
+result file is not shipped). A free hand-over without warm-up is not used: Adam with empty memory knocks the trained
+network down on its first steps (on the exploration runs from 42.9 to 31.8 % after K = 100).
 
-Stage A, the hand-over tuned on the exploration runs (CIFAR-10, seeds 3001-3016, 3,000 steps) at K = 100 and K = 400,
-13 settings; the chosen one has the smallest sum of the median steps to 66 % at the two K. Steps to 66 % on the test
-images, median (runs reaching it):
+The choice, on the exploration runs (CIFAR-10, seeds 3001-3016, 3,000 steps), 97 settings: steps to 66 % on the test
+images, median of the 16 runs (all 16 reach 66 % except 2,830: 11; 2,855: 12; the two cells on the sphere with step
+0.075 at K = 50 and 100: 15). The free kind was tuned first, at K = 100 and 400 only (warm-up 0 / 100 / 300): warm-up
+100 had the smallest sum of the two medians (1,620 + 1,295 = 2,915) and is kept for the free kind at every K. Then for
+every K the chosen continuation (bold) is the one with the fewest steps among the kind on the sphere and the free kind
+with warm-up 100 (at K = 0 the two settings with 2,030 are separated by the held-out images). Every chosen step is
+inside its grid. A strict minimum over all rows would take warm-up 300, step 0.11 at K = 100 (1,615 against 1,620).
 
-| Warm-up | Step after the hand-over | K = 100 | K = 400 | Sum |
-|---|---|---|---|---|
-| 0 | 0.0125 | 2,830 (11 of 16) | 1,645 (16) | 4,475 |
-| 0 | 0.02 | 2,170 (16) | 1,455 (16) | 3,625 |
-| 0 | 0.03 | 1,905 (16) | 1,350 (16) | 3,255 |
-| 0 | 0.05 | 1,870 (16) | 1,385 (16) | 3,255 |
-| 100 | 0.0125 | 2,855 (12 of 16) | 1,725 (16) | 4,580 |
-| 100 | 0.02 | 2,225 (16) | 1,495 (16) | 3,720 |
-| 100 | 0.03 | 1,860 (16) | 1,400 (16) | 3,260 |
-| 100 | 0.05 | 1,680 (16) | 1,300 (16) | 2,980 |
-| 100 | **0.075** | 1,620 (16) | 1,295 (16) | **2,915** |
-| 100 | 0.11 | 1,635 (16) | 1,330 (16) | 2,965 |
-| 300 | 0.05 | 1,720 (16) | 1,395 (16) | 3,115 |
-| 300 | 0.075 | 1,630 (16) | 1,390 (16) | 3,020 |
-| 300 | 0.11 | 1,615 (16) | 1,395 (16) | 3,010 |
+| Continuation | Averaging | Warm-up | Step | K = 0 | K = 50 | K = 100 | K = 200 | K = 400 | K = 800 |
+|---|---|---|---|---|---|---|---|---|---|
+| free | 0.99 | 0 | 0.0125 |  |  | 2,830 |  | 1,645 |  |
+| free | 0.99 | 0 | 0.02 |  |  | 2,170 |  | 1,455 |  |
+| free | 0.99 | 0 | 0.03 |  |  | 1,905 |  | 1,350 |  |
+| free | 0.99 | 0 | 0.05 |  |  | 1,870 |  | 1,385 |  |
+| free | 0.99 | 100 | 0.008 |  |  |  |  |  | 1,030 |
+| free | 0.99 | 100 | 0.0125 |  |  | 2,855 |  | 1,725 | 1,030 |
+| free | 0.99 | 100 | 0.02 |  |  | 2,225 |  | 1,495 | 1,020 |
+| free | 0.99 | 100 | 0.03 |  |  | 1,860 |  | 1,400 | 1,065 |
+| free | 0.99 | 100 | 0.05 | 2,065 | 1,855 | 1,680 | 1,475 | 1,300 | 1,180 |
+| free | 0.99 | 100 | 0.075 | 2,125 | **1,770** | **1,620** | 1,445 | **1,295** | 1,255 |
+| free | 0.99 | 100 | 0.11 | 2,210 | 1,805 | 1,635 | **1,410** | 1,330 | 1,370 |
+| free | 0.99 | 100 | 0.16 |  |  |  | 1,450 |  |  |
+| free | 0.99 | 100 | 0.24 |  |  |  | 1,630 |  |  |
+| free | 0.99 | 300 | 0.05 |  |  | 1,720 |  | 1,395 |  |
+| free | 0.99 | 300 | 0.075 |  |  | 1,630 |  | 1,390 |  |
+| free | 0.99 | 300 | 0.11 |  |  | 1,615 |  | 1,395 |  |
+| on the sphere | 0.98 | 0 | 0.003 |  |  |  |  |  | 1,010 |
+| on the sphere | 0.98 | 0 | 0.005 |  |  |  |  |  | 980 |
+| on the sphere | 0.98 | 0 | 0.008 |  |  |  |  |  | **940** |
+| on the sphere | 0.98 | 0 | 0.0125 |  |  |  | 2,295 | 1,630 | 965 |
+| on the sphere | 0.98 | 0 | 0.02 |  |  |  | 1,750 | 1,435 | 1,030 |
+| on the sphere | 0.98 | 0 | 0.03 | 2,210 | 1,955 | 1,760 | 1,590 | 1,340 | 1,130 |
+| on the sphere | 0.98 | 0 | 0.05 | 2,030 | 1,855 | 1,725 | 1,695 | 1,565 | 1,435 |
+| on the sphere | 0.98 | 0 | 0.075 | 2,395 | 2,340 | 2,245 | 2,040 | 2,020 | 2,030 |
+| on the sphere | 0.98 | 100 | 0.0125 |  |  |  | 2,305 | 1,695 | 985 |
+| on the sphere | 0.98 | 100 | 0.02 |  |  |  | 1,845 | 1,395 | 1,040 |
+| on the sphere | 0.98 | 100 | 0.03 | 2,170 | 1,990 | 1,770 | 1,645 | 1,375 | 1,060 |
+| on the sphere | 0.98 | 100 | 0.05 | **2,030** | 1,795 | 1,705 | 1,615 | 1,550 | 1,265 |
+| on the sphere | 0.98 | 100 | 0.075 | 2,135 | 2,010 | 1,840 | 1,745 | 1,735 | 1,700 |
+| on the sphere | 0.99 | 100 | 0.03 |  |  |  |  |  | 1,055 |
+| on the sphere | 0.99 | 100 | 0.05 |  |  | 1,725 |  |  |  |
 
-Chosen: warm-up 100, step 0.075; both are inside the grid (the first grid, warm-up 0 and 100, steps 0.0125-0.05, had
-its best step at the upper edge and was extended to 0.075 and 0.11, with warm-up 300 added).
+Near the start the kind on the sphere is the better continuation (K = 0: 2,030 against 2,065), from a trained point
+the free one (K = 50 to 400); at K = 800 the best is a very small step on the sphere (940; the best free one 1,020).
 
-Stage B, the chosen hand-over once on the reporting runs (CIFAR-10, seeds 4001-4050, 3,000 steps). Median test accuracy
-over the runs at steps 300 / 1,000 / 2,000; steps to 66 % on the test images, median [95 % interval of the median]
-(runs reaching it); "later" = runs that reach 66 % later than the same run of the full method; "gain lost" =
-(row - full method) / (baseline - full method):
+The result, one run per K on the reporting runs (CIFAR-10, seeds 4001-4050, 3,000 steps). Median test accuracy over the
+runs at steps 300 / 1,000 / 2,000; steps to 66 % on the test images, median [95 % interval of the median] (runs
+reaching it); "later" = runs that reach 66 % later than the same run of the full method; "kept" = share of the gain
+kept, (baseline - row) / (baseline - full method):
 
-| Row | Accuracy at 300 / 1,000 / 2,000, % | Steps to 66 % | Later | Gain lost |
-|---|---|---|---|---|
-| taken out after step 50 | 50.4 / 61.6 / 66.6 | 1,790 [1,730; 1,890] (50) | 50 of 50 | 70 % |
-| taken out after step 100 | 52.1 / 62.6 / 66.8 | 1,690 [1,570; 1,770] (50) | 50 of 50 | 62 % |
-| taken out after step 200 | 55.0 / 63.4 / 67.6 | 1,455 [1,420; 1,550] (50) | 50 of 50 | 43 % |
-| taken out after step 400 | 56.4 / 64.0 / 68.0 | 1,315 [1,290; 1,360] (50) | 50 of 50 | 32 % |
-| taken out after step 800 | 56.4 / 64.9 / 68.5 | 1,240 [1,190; 1,300] (50) | 42 of 50 | 26 % |
-| not taken out (full method) | 56.4 / 66.5 / 69.8 | 905 [880; 950] (50) | - | 0 |
-| tuned baseline, lr 0.05, averaging 0.98 | 39.6 / 58.0 / 65.2 | 2,175 [2,080; 2,250] (46) | 50 of 50 | 100 % |
+| Row | Continuation | Accuracy at 300 / 1,000 / 2,000, % | Steps to 66 % | Later | Kept |
+|---|---|---|---|---|---|
+| denoiser on step 0 only | on the sphere, step 0.05, warm-up 100 | 47.3 / 59.6 / 65.8 | 2,030 [1,960; 2,100] (50) | 50 of 50 | 11 % |
+| taken out after step 50 | free, step 0.075, warm-up 100 | 50.4 / 61.6 / 66.6 | 1,790 [1,730; 1,890] (50) | 50 of 50 | 30 % |
+| taken out after step 100 | free, step 0.075, warm-up 100 | 52.1 / 62.6 / 66.8 | 1,690 [1,570; 1,770] (50) | 50 of 50 | 38 % |
+| taken out after step 200 | free, step 0.11, warm-up 100 | 54.7 / 63.2 / 67.5 | 1,500 [1,430; 1,540] (50) | 50 of 50 | 53 % |
+| taken out after step 400 | free, step 0.075, warm-up 100 | 56.4 / 64.0 / 68.0 | 1,315 [1,290; 1,360] (50) | 50 of 50 | 68 % |
+| taken out after step 800 | on the sphere, step 0.008, no warm-up | 57.6 / 66.3 / 67.8 | 920 [880; 960] (50) | 30 of 50 | 99 % |
+| not taken out (full method) | | 56.4 / 66.5 / 69.8 | 905 [880; 950] (50) | - | 100 % |
+| tuned baseline, lr 0.05, averaging 0.98 | | 39.6 / 58.0 / 65.2 | 2,175 [2,080; 2,250] (46) | 50 of 50 | 0 |
 
-Whenever the denoiser is taken out, training slows down, the more the earlier: after step 100, 62 % of the gain is
-lost, after step 400, 32 %. With the warm-up there is no drop of accuracy after the hand-over; the curve only rises
-more slowly. The start matters too: the first 50 steps alone keep 30 % of the gain. Limitation: the hand-over was
-tuned at K = 100 and 400; for K = 800 a setting of its own might do better. Printed by `python src/protocol_tables.py`; all
-files *(shipped)*.
-
-| Stage | Command | Output `results/...` |
-|---|---|---|
-| A | `python src/through_denoiser.py --run node_26295 --level 0.4 --lr 0.075 --off-at <K> --off-lr <s> --off-warmup <W> --seeds 3001 3016 --steps 3000 --tag tune` for K in 100, 400 and the 13 pairs (W, s) of the table | `through_denoiser_node_26295_level0.4_adam0.075_off<K>_lr<s>[_warm<W>]_tune_curves.pt` |
-| B | `python src/through_denoiser.py --run node_26295 --level 0.4 --lr 0.075 --off-at <K> --off-lr 0.075 --off-warmup 100 --seeds 4001 4050 --steps 3000 --tag final` for K in 50, 100, 200, 400, 800 | `through_denoiser_node_26295_level0.4_adam0.075_off<K>_lr0.075_warm100_final_curves.pt` |
+The longer the denoiser stays in the loop, the earlier the target. Taken out after step 400 the run needs 1,315 steps
+against 905, after step 100 1,690: these rows, whose intervals do not overlap that of the full method, are what shows
+that the denoiser works beyond the starting point. Taken out after step 800 the run barely falls behind (920 against
+905, the intervals overlap): by step 800 the network is close to the target, and steps to 66 % hardly separate these
+two rows. The denoiser on step 0 only, followed by the tuned baseline itself, keeps 11 % of the gain (2,030 against
+2,175). For K = 200 the setting chosen earlier for all K (step 0.075) gave 1,455 on the same reporting runs; by the
+rule the chosen 1,500 is the row, the difference is within the spread. Printed by `python src/protocol_tables.py`;
+all files *(shipped)*; the two superseded rows (K = 200 and 800 with the earlier free setting, 1,455 and 1,240) are
+kept in `results/off_at_superseded/` and read by no program. Commands: `docs/REPRODUCE.md`, section 4.5.
 
 ### Pretrained start (data table of the figure, appendix B)
 

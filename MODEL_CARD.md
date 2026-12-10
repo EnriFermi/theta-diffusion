@@ -1,7 +1,7 @@
 # Model card: the denoisers of "Diffusion and optimization have more in common than meets the eye"
 
 Two denoisers of a diffusion model over the latent vectors of SmallCNN networks in Theta-200M
-(`weightspacelabs/theta-200M`). Download: https://huggingface.co/EnriFermi/theta-diffusion (`runs/node_26295/checkpoint.pt`, the 300M model; `runs/base_16x64/checkpoint.pt`, the 30M model). Code: https://github.com/EnriFermi/theta-diffusion. License: MIT.
+(`weightspacelabs/theta-200M`). Download: https://huggingface.co/EnriFermi/theta-diffusion (`runs/node_26295/checkpoint.pt`, the 300M model; `runs/base_16x64/checkpoint.pt`, the 30M model). Code: https://github.com/EnriFermi/theta-diffusion. Post: https://enrifermi.github.io/2026/diffusion-and-optimization/. License: MIT.
 
 ## What they are
 
@@ -46,6 +46,7 @@ current `src/train_node.py` does not have (`accumulate`, `grow_zoo`, `expand_at_
 
 - Only for the SmallCNN of Theta's notebook (14,666 weights, 3 x 32 x 32 inputs, 10 outputs) inside Theta-200M's
   latent space. Another architecture needs a new zoo and a new denoiser.
-- Tested on three tasks: CIFAR-10, tasks from CIFAR-100 classes 80-99, SVHN.
+- Tested on seven image tasks: CIFAR-10, tasks from CIFAR-100 classes 80-99, SVHN, MNIST, Fashion-MNIST, KMNIST and
+  EuroSAT (`docs/NUMBERS.md`).
 - A step through the 300M denoiser costs 3.5 to 3.9 times a step of latent optimization on an H100 (50 or 1 networks at once); the gain is in task
   gradients, not in time.

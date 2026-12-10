@@ -35,8 +35,13 @@ CIFAR-10 (mnist, fashion_mnist, kmnist, eurosat; prepared by src/prepare_other_i
 --off-at K (the check "denoiser taken out"): the first K steps are the method unchanged; after step K the variable
 becomes the denoiser's estimate x̂_0 of step K, and plain Adam on the latent vectors goes on from there: step
 --off-lr, empty Adam memory, no denoiser; accuracy is read at the same running mean of the points. --off-warmup W: after the hand-over the step grows linearly from zero over W steps (an
-Adam with empty memory at an already trained point otherwise knocks the network down with its first steps). Answers
-whether the denoiser keeps working after the first steps or only gives a head start.
+Adam with empty memory at an already trained point otherwise knocks the network down with its first steps).
+--off-shell: after the hand-over the latent point is put back on the sphere after every step up to step 1,500, so the
+continuation is Theta's latent optimization itself (the network does not change at the hand-over). K = 0: the
+denoiser is applied once, to the starting point ("first guess only"; without --off-shell and warm-up this is
+--variant start with the step --off-lr; at --level 0 the estimate is the starting point itself, and with --off-shell
+--average 0.98 --off-lr 0.05 the run repeats the tuned baseline). Answers whether the denoiser keeps working after
+the first steps or only gives a head start.
 
 Examples (the settings of the post: noise level 0.4, Adam step 0.075, fixed step length 0.018):
     python src/through_denoiser.py --run node_26295 --lr 0.075 --seeds 4001 4050 --steps 4000 --tag final
@@ -44,6 +49,7 @@ Examples (the settings of the post: noise level 0.4, Adam step 0.075, fixed step
     python src/through_denoiser.py --run node_26295 --lr 0.075 --heldout --seeds 6001 6032 --steps 4000 --tag final
     python src/through_denoiser.py --run node_26295 --lr 0.075 --variant straight
     python src/through_denoiser.py --run node_26295 --lr 0.075 --off-at 100 --off-lr 0.075 --off-warmup 100 --seeds 4001 4050 --tag final
+    python src/through_denoiser.py --run node_26295 --lr 0.075 --off-at 800 --off-lr 0.008 --off-shell --average 0.98 --seeds 4001 4050 --tag final
 Output: a summary line, results/through_denoiser_<run>_level<t>_<rule><lr>....json and the accuracy curves of every
 run next to it, ..._curves.pt
 """
@@ -55,9 +61,10 @@ from pathlib import Path
 
 import torch
 
-from benchmark import (EVAL_EVERY, anchors, cifar10_task, diffusion_gradient, first_crossing, group_tasks, initial_weights,
+from benchmark import (EVAL_EVERY, SHELL_STEPS, anchors, cifar10_task, diffusion_gradient, first_crossing, group_tasks, initial_weights,
                        latent_point, load_benchmark, load_svhn, median, network_weights)
 from diffusion import Denoiser, adam_direction, clean_estimate, no_moments, running_mean, schedule
+from latent import shell
 
 ROOT = Path(__file__).resolve().parents[1]
 SIZES = {30: dict(width=512, depth=10, heads=8), 85: dict(width=768, depth=12, heads=12),
@@ -94,6 +101,9 @@ parser.add_argument("--off-lr", type=float, default=0.05,
                     help="Adam step after --off-at (0.05 is the step of the tuned baseline)")
 parser.add_argument("--off-warmup", type=int, default=0,
                     help="after --off-at the step grows linearly from zero over this many steps")
+parser.add_argument("--off-shell", action="store_true",
+                    help=f"after --off-at the latent point is put back on the sphere after every step up to step "
+                         f"{SHELL_STEPS}, as in Theta's latent optimization")
 parser.add_argument("--variant", default="full", choices=["full", "straight", "frozen", "start"],
                     help="control of the figure \"Take it apart\" (see above)")
 parser.add_argument("--permute", action="store_true", help="CIFAR-10 with permuted labels (label numbers rolled by 3)")
@@ -133,10 +143,23 @@ def estimate_at(point):
     return clean_estimate(out, x, t, table)
 
 
+def on_shell(point):
+    """The same network (its weights are read at shell(z)), with the latent point z = a + m + d point put on the sphere."""
+    return (shell(latent_point(shift, a, point)) - a - shift["mean"]) / shift["scale"]
+
+
+def hand_over(point):
+    """Denoiser taken out: the variable becomes the latent point of the network `point`; Adam's memory starts anew."""
+    return (on_shell(point) if args.off_shell else point).detach().clone(), no_moments(point), args.off_lr / shift["scale"]
+
+
 y0 = y.clone()
 if args.variant == "start":
     with torch.no_grad():
         y = estimate_at(y)
+if args.off_at == 0:  # first guess only
+    with torch.no_grad():
+        y, moments, step_size = hand_over(estimate_at(y))
 checks, curves, began = [], {"val": [], "test": []}, time.time()
 for step in range(1, args.steps + 1):
     off = args.off_at is not None and step > args.off_at  # denoiser taken out: y is the latent point of the network
@@ -166,9 +189,11 @@ for step in range(1, args.steps + 1):
         if off and args.off_warmup:
             fade = min(1.0, (step - args.off_at) / args.off_warmup)
         y = y.detach() - fade * step_size * direction
+        if off and args.off_shell and step <= SHELL_STEPS:
+            y = on_shell(y)
         total, result = running_mean(total, estimate.detach(), step * ones, args.average)
-        if step == args.off_at:  # hand-over: the network estimated at this step; Adam's memory starts anew
-            y, moments, step_size = estimate.detach().clone(), no_moments(y), args.off_lr / shift["scale"]
+        if step == args.off_at:  # hand-over: the network estimated at this step
+            y, moments, step_size = hand_over(estimate)
         if step % EVAL_EVERY == 0:
             checks.append(step)
             weights = network_weights(bench, latent_point(shift, a, result), base)
@@ -191,7 +216,7 @@ print(f"{args.variant}{', labels permuted' if args.permute else ''}, {args.level
 
 name = (f"through_denoiser_{args.run}_level{args.level:g}_{args.rule}{args.lr:g}" + ("" if args.average == 0.99 else f"_mean{args.average:g}")
         + ("" if args.momentum == 0.9 else f"_momentum{args.momentum:g}") + (f"_decay{args.steps}" if args.decay else "")
-        + ("" if args.off_at is None else f"_off{args.off_at}_lr{args.off_lr:g}" + (f"_warm{args.off_warmup}" if args.off_warmup else ""))
+        + ("" if args.off_at is None else f"_off{args.off_at}_lr{args.off_lr:g}" + (f"_warm{args.off_warmup}" if args.off_warmup else "") + ("_shell" if args.off_shell else ""))
         + ("_heldout" if args.heldout else "") + (f"_{outside}" if outside else "") + ("" if args.batch_times == 1 else f"_batches{args.batch_times}")
         + ("" if args.variant == "full" else f"_{args.variant}") + ("_permuted" if args.permute else "")
         + (f"_{args.tag}" if args.tag else ""))
@@ -199,6 +224,6 @@ torch.save({"seeds": seeds, "checks": checks, "curves": curves}, ROOT / "results
 (ROOT / "results" / f"{name}.json").write_text(json.dumps(
     {"run": args.run, "training_step": state["step"], "seeds": seeds, "level": args.level, "rule": args.rule, "lr": args.lr,
      "average": args.average, "steps": args.steps, "variant": args.variant, "permute": args.permute,
-     "off_at": args.off_at, "off_lr": args.off_lr, "off_warmup": args.off_warmup,
+     "off_at": args.off_at, "off_lr": args.off_lr, "off_warmup": args.off_warmup, "off_shell": args.off_shell,
      "val_steps": steps["val"], "test_steps": steps["test"],
      "marks": args.marks, "test_accuracy_at_marks": at, "ms_per_step": 1000 * seconds / args.steps}, indent=1))

@@ -3,7 +3,7 @@
 Code for the post of the same name: a diffusion model of trained networks, placed between the optimizer
 and the weights, makes a small CNN reach its benchmark target in about 2.4x fewer gradient steps.
 
-Author: Mikhail Akhtyrchenko. Post: https://claude.ai/artifact/1YUHof5gS9kytfcaozS9u4. Models: https://huggingface.co/EnriFermi/theta-diffusion.
+Author: Mikhail Akhtyrchenko. Post: https://enrifermi.github.io/2026/diffusion-and-optimization/. Models: https://huggingface.co/EnriFermi/theta-diffusion.
 
 ## The method
 
@@ -109,7 +109,7 @@ seeds in one call: the batch order depends on the whole seed range. Full instruc
 
 ## The post, the models and the zoo
 
-- the post: [Diffusion and optimization have more in common than meets the eye](https://claude.ai/artifact/1YUHof5gS9kytfcaozS9u4);
+- the post: [Diffusion and optimization have more in common than meets the eye](https://enrifermi.github.io/2026/diffusion-and-optimization/);
 - the 300M and the 30M denoiser: https://huggingface.co/EnriFermi/theta-diffusion. From the root of this repository,
   `hf download EnriFermi/theta-diffusion --include "runs/*" --local-dir .` puts `runs/node_26295/checkpoint.pt`
   (1.3 GB) and `runs/base_16x64/checkpoint.pt` (0.6 GB) in place;
