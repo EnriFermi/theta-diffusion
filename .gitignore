@@ -1,0 +1,6 @@
+# Downloaded data, generated networks, training runs and model files are not part of the repository.
+data/
+zoo/
+runs/
+*.tmp
+__pycache__/

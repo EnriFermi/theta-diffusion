@@ -1,0 +1,70 @@
+{
+ "run": "node_26295",
+ "training_step": 26295,
+ "seeds": [
+  3001,
+  3002,
+  3003,
+  3004,
+  3005,
+  3006,
+  3007,
+  3008,
+  3009,
+  3010,
+  3011,
+  3012,
+  3013,
+  3014,
+  3015,
+  3016
+ ],
+ "level": 0.4,
+ "rule": "adam",
+ "lr": 0.035,
+ "average": 0.99,
+ "steps": 1800,
+ "val_steps": [
+  1420,
+  Infinity,
+  Infinity,
+  1410,
+  Infinity,
+  1110,
+  1460,
+  1400,
+  Infinity,
+  1380,
+  Infinity,
+  Infinity,
+  Infinity,
+  1440,
+  Infinity,
+  1330
+ ],
+ "test_steps": [
+  Infinity,
+  Infinity,
+  Infinity,
+  Infinity,
+  Infinity,
+  1450,
+  Infinity,
+  Infinity,
+  Infinity,
+  Infinity,
+  1680,
+  Infinity,
+  Infinity,
+  1400,
+  Infinity,
+  Infinity
+ ],
+ "marks": [
+  1800
+ ],
+ "test_accuracy_at_marks": [
+  65.57499694824219
+ ],
+ "ms_per_step": 78.81561583942838
+}

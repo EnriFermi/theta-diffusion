@@ -1,0 +1,16 @@
+cff-version: 1.2.0
+message: "If you use this code or the released denoisers, please cite the post as below."
+title: "Diffusion and optimization have more in common than meets the eye"
+authors:
+  - family-names: "Akhtyrchenko"
+    given-names: "Mikhail"
+date-released: "2026-12-10"
+url: "https://claude.ai/artifact/1YUHof5gS9kytfcaozS9u4"
+repository-code: "https://github.com/EnriFermi/theta-diffusion"
+license: MIT
+references:
+  - type: software
+    title: "Theta"
+    authors:
+      - name: "Weight Space Labs"
+    url: "https://weightspacelabs.ai/theta/"

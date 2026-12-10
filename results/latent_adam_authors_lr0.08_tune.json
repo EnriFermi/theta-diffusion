@@ -1,0 +1,207 @@
+{
+ "run": "authors",
+ "training_step": 0,
+ "seeds": [
+  3001,
+  3002,
+  3003,
+  3004,
+  3005,
+  3006,
+  3007,
+  3008,
+  3009,
+  3010,
+  3011,
+  3012,
+  3013,
+  3014,
+  3015,
+  3016
+ ],
+ "steps": 3000,
+ "marks": [
+  300,
+  1000,
+  2000,
+  3000
+ ],
+ "by_switch": {
+  "0": {
+   "val_steps": [
+    2440,
+    Infinity,
+    Infinity,
+    Infinity,
+    2880,
+    Infinity,
+    Infinity,
+    3000,
+    Infinity,
+    2740,
+    2420,
+    Infinity,
+    Infinity,
+    Infinity,
+    2960,
+    Infinity
+   ],
+   "test_steps": [
+    2840,
+    Infinity,
+    Infinity,
+    Infinity,
+    Infinity,
+    Infinity,
+    Infinity,
+    Infinity,
+    Infinity,
+    Infinity,
+    Infinity,
+    Infinity,
+    Infinity,
+    Infinity,
+    Infinity,
+    Infinity
+   ],
+   "test_accuracy_at_marks": [
+    28.998123168945312,
+    45.48686981201172,
+    57.84562683105469,
+    62.47187423706055
+   ]
+  },
+  "0, average 0.98": {
+   "val_steps": [
+    2040,
+    2710,
+    Infinity,
+    Infinity,
+    2200,
+    2940,
+    2490,
+    2330,
+    2530,
+    2160,
+    2040,
+    Infinity,
+    Infinity,
+    2830,
+    2260,
+    Infinity
+   ],
+   "test_steps": [
+    2160,
+    2980,
+    Infinity,
+    Infinity,
+    2610,
+    Infinity,
+    2610,
+    2760,
+    2490,
+    2460,
+    2430,
+    Infinity,
+    Infinity,
+    2880,
+    2580,
+    Infinity
+   ],
+   "test_accuracy_at_marks": [
+    30.400625228881836,
+    50.483123779296875,
+    61.34874725341797,
+    65.52062225341797
+   ]
+  },
+  "0, average 0.99": {
+   "val_steps": [
+    2150,
+    2710,
+    Infinity,
+    Infinity,
+    2230,
+    2950,
+    2470,
+    2330,
+    2550,
+    2180,
+    2020,
+    Infinity,
+    Infinity,
+    2830,
+    2350,
+    Infinity
+   ],
+   "test_steps": [
+    2150,
+    Infinity,
+    Infinity,
+    Infinity,
+    2530,
+    Infinity,
+    2650,
+    2780,
+    2500,
+    2430,
+    2480,
+    Infinity,
+    Infinity,
+    2930,
+    2530,
+    Infinity
+   ],
+   "test_accuracy_at_marks": [
+    27.80124855041504,
+    49.9481201171875,
+    61.07374572753906,
+    65.57250213623047
+   ]
+  },
+  "0, average 0.995": {
+   "val_steps": [
+    2230,
+    Infinity,
+    Infinity,
+    Infinity,
+    2400,
+    Infinity,
+    2550,
+    2420,
+    2580,
+    2280,
+    2140,
+    Infinity,
+    Infinity,
+    2860,
+    2470,
+    Infinity
+   ],
+   "test_steps": [
+    2300,
+    Infinity,
+    Infinity,
+    Infinity,
+    2700,
+    Infinity,
+    2680,
+    2850,
+    2530,
+    2520,
+    2670,
+    Infinity,
+    Infinity,
+    Infinity,
+    2600,
+    Infinity
+   ],
+   "test_accuracy_at_marks": [
+    22.67937469482422,
+    47.60249710083008,
+    60.07625198364258,
+    65.3387451171875
+   ]
+  }
+ }
+}

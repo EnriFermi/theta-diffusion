@@ -1,0 +1,15 @@
+# The environment the results were produced with: Python 3.12, CUDA 12.6. The extra index gives the PyTorch wheels
+# built for CUDA 12.6; for another CUDA version see https://pytorch.org/get-started/locally/.
+# wsl-theta (Theta's package) needs transformers, diffusers, safetensors and huggingface-hub; scipy is used by
+# src/prepare_svhn.py; pillow comes with torchvision.
+--extra-index-url https://download.pytorch.org/whl/cu126
+torch==2.11.0+cu126
+torchvision==0.26.0+cu126
+wsl-theta==1.0.1
+transformers==5.27.0
+diffusers==0.43.0
+safetensors==0.8.0
+huggingface-hub==2.6.0
+numpy==2.5.4
+scipy==1.16.1
+matplotlib==3.11.2
